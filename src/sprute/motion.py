@@ -71,17 +71,29 @@ def render_motion(
     snap: bool = True,
     cell_width: int = 256,
     cell_height: int = 256,
+    direction_count: int = 8,
+    elevation: float | None = None,
     on_event: Callable[[Event], None] | None = None,
 ) -> bytes:
-    """Render a GLB in eight directions, reusing its .cached.webp when the inputs match."""
+    """Render a GLB as a direction strip, reusing its .cached.webp when inputs match."""
     if isinstance(every, bool) or not isinstance(every, int) or every < 1:
         raise ValueError("every must be a positive integer")
+    if direction_count not in (4, 8):
+        raise ValueError("direction count must be 4 or 8")
+    if elevation is None:
+        elevation = 45.0 if direction_count == 4 else 15.0
+    if not 0 <= elevation <= 90:
+        raise ValueError("elevation must be between 0 and 90 degrees")
     def report(state, message, *, timed=False):
         if on_event is not None:
             on_event(Event(state, message, timed=timed))
     graph = json.loads(WORKFLOW.read_text(encoding="utf-8"))
     graph["1"]["inputs"]["motion"] = input_name(motion)
     graph["2"]["inputs"].update(cell_width=cell_width, cell_height=cell_height)
+    if direction_count != 8:
+        graph["2"]["inputs"]["direction_count"] = str(direction_count)
+    if elevation != 15.0:
+        graph["2"]["inputs"]["elevation"] = elevation
     # Keep every Nth frame, with the motion's length snapped to a multiple of N unless told not to.
     graph["6"]["inputs"]["value"] = every
     if not snap:

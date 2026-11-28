@@ -163,6 +163,11 @@ MODELS = {
     },
 }
 
+ANIMATION_MODELS = ("scail2", "scail2-dpo", "lightx2v", "umt5-xxl", "clip-vision-h", "wan-vae-bf16",
+                    "toonout", "birefnet-code", "birefnet-config-code", "birefnet-config")
+SEEDANCE_MODELS = ("toonout", "birefnet-code", "birefnet-config-code", "birefnet-config")
+
+
 def plan_model_downloads(
     models: dict[str, dict[str, str]],
 ) -> dict[str, DryRunFileInfo]:

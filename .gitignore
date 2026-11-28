@@ -4,6 +4,7 @@ dist/
 *.local
 __pycache__/
 .venv/
+.uv-cache/
 out/
 output/
 tmp/
@@ -27,6 +28,10 @@ build/
 !/motions/idle.glb
 !/motions/walk.glb
 !/motions/run.glb
+!/motions/walk-backward.glb
+!/motions/walk-strafe-left.glb
+!/motions/walk-strafe-right.glb
+!/motions/extinguish-fire.glb
 !/motions/quaternius/
 *.cached.webp
 

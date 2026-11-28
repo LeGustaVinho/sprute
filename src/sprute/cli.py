@@ -13,7 +13,9 @@ from sprute.generate import generate as _generate
 from sprute.turntable import turntable as _turntable
 from sprute.animate import BACKENDS, MOTIONS, SEEDANCE, animate as _animate, cost as animation_cost
 from sprute.motion import generate_motion as _generate_motion, find_motion, render_motion as _render_motion
+from sprute.models import ANIMATION_MODELS, SEEDANCE_MODELS
 from sprute.config import load_env_local, set_models_directory
+from sprute.views import export_gif, pack_cardinal_views
 from tempfile import TemporaryDirectory
 from PIL import Image, ImageSequence
 from collections.abc import Callable
@@ -59,13 +61,16 @@ def setup(
     skip_models: bool = typer.Option(
         False, "--skip-models", help="Do not download models. Enough to preview a motion, not to make a character."
     ),
+    animation_only: bool = typer.Option(False, "--animation-only", help="Install only the SCAIL2 animation models."),
 ):
     """Install and check Sprute dependencies."""
+    if skip_models and animation_only:
+        raise typer.BadParameter("choose either --skip-models or --animation-only")
     set_models_directory(models_directory)
     run_with_panel(
         "Setup",
         lambda on_event: _setup(
-            on_event=on_event, reinstall=reinstall, skip_models=skip_models
+            on_event=on_event, reinstall=reinstall, skip_models=skip_models, animation_only=animation_only,
         ),
         verbose=verbose,
     )
@@ -406,8 +411,15 @@ def turntable(
 
 @animate_app.command("character")
 def animate(
-    character: str = typer.Option(..., "--character", help="Character name or eight-direction image path."),
+    character: str = typer.Option(..., "--character", help="Character name or direction-strip image path."),
     motion: str = typer.Option(..., help="Bundled motion name or a .glb file path."),
+    views_dir: Path | None = typer.Option(None, "--views-dir", exists=True, file_okay=False,
+                                          help="Use S.png, E.png, N.png and W.png as the original references."),
+    direction_count: int | None = typer.Option(None, "--directions", help="Number of views in a supplied strip: 4 or 8."),
+    elevation: float | None = typer.Option(None, min=0, max=90, help="Camera elevation above the ground. Defaults to 45° for four views."),
+    frames: int = typer.Option(81, min=5, max=1000, help="Driving frame budget in 4n+1 increments."),
+    prompt: str = typer.Option("", help="Optional SCAIL2 description of character, motion or props."),
+    gif: bool = typer.Option(False, "--gif", help="Also export an animated GIF."),
     seed: int | None = typer.Option(None, help="Random when omitted; specify to reproduce a run."),
     draft: bool = typer.Option(False, "--draft", help="Shorthand for --scale 0.5."),
     scale: float = typer.Option(1.0, min=0.0, help="Animation inference width/height multiplier; final sprite size is unchanged."),
@@ -424,12 +436,14 @@ def animate(
     verbose: bool = typer.Option(False, "--verbose", "-v"),
     preview: bool = typer.Option(True, "--preview/--no-preview"),
 ):
-    """Animate the eight directions with a motion."""
-    directions = character_file(character, out, "directions")
+    """Animate a character's direction views with a motion."""
+    count = direction_count if direction_count is not None else (4 if views_dir else 8)
+    if count not in (4, 8) or (views_dir and count != 4):
+        raise typer.BadParameter("choose 4 or 8; --views-dir requires 4", param_hint="--directions")
     set_models_directory(models_directory)
     if use not in BACKENDS:
         raise typer.BadParameter(f"choose one of {', '.join(BACKENDS)}", param_hint="--use")
-    require_setup()
+    require_setup(model_names=SEEDANCE_MODELS if use in SEEDANCE else ANIMATION_MODELS)
     if use in SEEDANCE:
         load_env_local()
         if not os.environ.get("REPLICATE_API_TOKEN", "").strip():
@@ -440,7 +454,15 @@ def animate(
         if not yes and not typer.confirm("Continue?", default=False):
             raise typer.Exit(code=1)
     def run(on_event: Callable[[Event], None]) -> Path:
-        animation = _animate(directions, motion, seed=seed, draft=draft, scale=scale, every=every, snap=snap, backend=use, retries=retries, out=out, on_event=on_event)
+        directions = (pack_cardinal_views(views_dir, out / f"{Path(character).stem}.directions.png")
+                      if views_dir else character_file(character, out, "directions"))
+        animation = _animate(
+            directions, motion, seed=seed, draft=draft, scale=scale, every=every, snap=snap,
+            backend=use, retries=retries, direction_count=count, elevation=elevation, frames=frames,
+            prompt=prompt, out=out, on_event=on_event,
+        )
+        if gif:
+            on_event(Event("completed", f"GIF saved: {export_gif(animation)}"))
         if preview:
             on_event(Event("image", str(animation)))
         return animation
@@ -489,10 +511,12 @@ def render_motion(
     motion: str = typer.Option(..., "--motion", help="Motion name or GLB file path."),
     every: int = typer.Option(2, min=1, help="Keep every Nth rendered frame; the video plays at 24 / N fps."),
     snap: bool = typer.Option(True, "--snap/--no-snap", help="Fit the motion's length to a multiple of --every frames, so a loop wraps cleanly and a clip ends on its last pose; it plays slightly faster or slower."),
+    directions: int = typer.Option(8, "--directions", help="Number of views: 4 or 8."),
+    elevation: float | None = typer.Option(None, min=0, max=90, help="Defaults to 45° when rendering four views."),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
     preview: bool = typer.Option(True, "--preview/--no-preview"),
 ):
-    """Render a motion into a driving video: Template-kun performing it in eight directions."""
+    """Render Template-kun performing a motion from several camera directions."""
     try:
         motion_file = find_motion(motion)
     except ValueError as error:
@@ -504,7 +528,7 @@ def render_motion(
     def run(on_event: Callable[[Event], None]) -> Path:
         video = motion_file.resolve().with_suffix(".cached.webp")
         video.parent.mkdir(parents=True, exist_ok=True)
-        _render_motion(motion_file, every=every, snap=snap, on_event=on_event)
+        _render_motion(motion_file, every=every, snap=snap, direction_count=directions, elevation=elevation, on_event=on_event)
         on_event(Event("completed", f"Driving video saved: {video}"))
         if preview:
             on_event(Event("image", str(video)))
@@ -528,11 +552,12 @@ def character_file(character: str, directory: Path, stage: str) -> Path:
     return path
 
 
-def require_setup(*, models: bool = True) -> None:
+def require_setup(*, models: bool = True, model_names: tuple[str, ...] | None = None) -> None:
     """Stop with a clear next step instead of failing inside ComfyUI."""
-    missing = missing_setup(models=models)
+    missing = missing_setup(models=models, model_names=model_names)
     if missing:
-        console.print(f"Sprute is not set up yet. Run: sprute setup{'' if models else ' --skip-models'}", style="red")
+        option = " --animation-only" if model_names is not None else "" if models else " --skip-models"
+        console.print(f"Sprute is not set up yet. Run: sprute setup{option}", style="red")
         for item in missing[:5]:
             console.print(f"  missing {item}", style="dim")
         if len(missing) > 5:

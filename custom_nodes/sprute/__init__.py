@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "assets" / "template-kun" / "template-kun.glb"
 MOTIONS = ROOT / "motions"
 BUNDLED = "sprute/"
+DIRECTION_INPUT = (list(map(str, layout.COUNTS)), {"default": "8"})
 
 
 def motions():
@@ -69,6 +70,9 @@ class SpruteRenderDrivingVideo:
                                          "tooltip": "Fit the motion's length to a multiple of this many frames, the N of Select Every Nth, "
                                                     "so a loop wraps cleanly and a clip ends on its last pose. "
                                                     "The motion plays slightly faster or slower at fps. 0 keeps its exact speed."}),
+        }, "optional": {
+            "direction_count": DIRECTION_INPUT,
+            "elevation": ("FLOAT", {"default": 15.0, "min": 0.0, "max": 90.0, "step": 1.0}),
         }}
 
     RETURN_TYPES = ("IMAGE", "MASK", "FLOAT", "INT")
@@ -78,62 +82,65 @@ class SpruteRenderDrivingVideo:
                        "All frames otherwise.")
     FUNCTION = "render"
     CATEGORY = "Sprute"
-    DESCRIPTION = ("Renders Template-kun performing the motion in eight directions, as a strip like a sprute animation. "
+    DESCRIPTION = ("Renders Template-kun performing the motion in four or eight directions as a strip. "
                    "IMAGE and MASK match what Load Image gives for a transparent driving video.")
 
-    def render(self, motion, frames, fps, cell_width, cell_height, snap_to_multiple):
+    def render(self, motion, frames, fps, cell_width, cell_height, snap_to_multiple, direction_count="8", elevation=15.0):
         device = comfy.model_management.get_torch_device()
         key = (str(device), MODEL.stat().st_mtime_ns)
         if getattr(self, "_key", None) != key:
             self._model, self._key = renderer.Model(MODEL, device), key
         scale = snap.time_scale(motion, fps, snap_to_multiple)
-        video = renderer.render(self._model, motion, frames, fps * scale, cell_width, cell_height).cpu()
+        video = renderer.render(
+            self._model, motion, frames, fps * scale, cell_width, cell_height,
+            direction_count=int(direction_count), elevation=elevation,
+        ).cpu()
         return (video[..., :3], 1.0 - video[..., 3], scale, snap.keep_frames(motion, fps, snap_to_multiple, frames))
 
 
 class SpruteStripToGrid:
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"image": ("IMAGE",), "mask": ("MASK", {"tooltip": "Load Image's mask: 1 where the image is transparent."})}}
+        return {"required": {"image": ("IMAGE",), "mask": ("MASK", {"tooltip": "Load Image's mask: 1 where the image is transparent."})},
+                "optional": {"direction_count": DIRECTION_INPUT}}
 
     RETURN_TYPES = ("IMAGE", "MASK")
     FUNCTION = "arrange"
     CATEGORY = "Sprute"
-    DESCRIPTION = ("Arranges a strip of eight directions (S, SE, E, NE, N, NW, W, SW) as the 3x3 grid SCAIL2 reads: "
-                   "NW N NE / W - E / SW S SE. Each direction is centred in a square cell with transparent padding, "
-                   "without cropping or stretching. The centre is empty and transparent.")
+    DESCRIPTION = ("Arranges a direction strip as the SCAIL2 3x3 grid: NW N NE / W - E / SW S SE. "
+                   "Four-direction strips contain S, E, N, W. Unused cells are transparent.")
 
-    def arrange(self, image, mask):
-        return (layout.strip_to_grid(image, empty=0.0), layout.strip_to_grid(mask, empty=1.0))
+    def arrange(self, image, mask, direction_count="8"):
+        return (layout.strip_to_grid(image, empty=0.0, direction_count=int(direction_count)),
+                layout.strip_to_grid(mask, empty=1.0, direction_count=int(direction_count)))
 
 
 class SpruteGridToCells:
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"image": ("IMAGE",)}}
+        return {"required": {"image": ("IMAGE",)}, "optional": {"direction_count": DIRECTION_INPUT}}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "arrange"
     CATEGORY = "Sprute"
-    DESCRIPTION = ("Cuts the 3x3 grid into its eight directions, as one batch: every frame of S, then of SE, E, NE, N, NW, W, SW. "
-                   "Use it to work on each direction at its own size, such as removing the background.")
+    DESCRIPTION = "Cuts the occupied cells of the 3x3 grid into a direction-major batch."
 
-    def arrange(self, image):
-        return (layout.grid_to_cells(image),)
+    def arrange(self, image, direction_count="8"):
+        return (layout.grid_to_cells(image, int(direction_count)),)
 
 
 class SpruteCellsToStrip:
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"image": ("IMAGE",)}}
+        return {"required": {"image": ("IMAGE",)}, "optional": {"direction_count": DIRECTION_INPUT}}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "arrange"
     CATEGORY = "Sprute"
-    DESCRIPTION = "Joins the batch from Sprute Grid To Cells into a strip of eight directions: S, SE, E, NE, N, NW, W, SW."
+    DESCRIPTION = "Joins the direction-major batch from Sprute Grid To Cells into a strip."
 
-    def arrange(self, image):
-        return (layout.cells_to_strip(image),)
+    def arrange(self, image, direction_count="8"):
+        return (layout.cells_to_strip(image, int(direction_count)),)
 
 
 class SpruteHoldFirstFrame:

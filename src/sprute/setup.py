@@ -12,7 +12,7 @@ from io import BytesIO
 from sprute.config import get_models_directory
 from sprute.comfy import custom_nodes_path, run_workflow
 from sprute.events import Event, EventState
-from sprute.models import MODELS, check_download_space, download_model, find_local_model, plan_model_downloads
+from sprute.models import ANIMATION_MODELS, MODELS, check_download_space, download_model, find_local_model, plan_model_downloads
 
 COMFY_VERSION = "0.37.0.1"
 COMFY_INDEX_URL = "https://nodes.appmana.com/simple/"
@@ -58,6 +58,7 @@ def setup(
     on_event: Callable[[Event], None] | None = None,
     reinstall: bool = False,
     skip_models: bool = False,
+    animation_only: bool = False,
 ) -> None:
     def report(
         state: EventState,
@@ -76,40 +77,41 @@ def setup(
         get_models_directory().mkdir(parents=True, exist_ok=True)
         report("warning", "Models skipped: character commands will not run until sprute setup downloads them")
     else:
-        setup_models(report=report)
+        setup_models(report=report, model_names=ANIMATION_MODELS if animation_only else None)
     check_torch(report=report)
     check_comfy_workflow(report=report)
 
 
-def setup_models(*, report: Reporter) -> None:
+def setup_models(*, report: Reporter, model_names: tuple[str, ...] | None = None) -> None:
     models_directory = get_models_directory()
+    selected = MODELS if model_names is None else {name: MODELS[name] for name in model_names}
     report("started", "Downloading models · checking estimated size", timed=True)
-    plan = plan_model_downloads(MODELS)
+    plan = plan_model_downloads(selected)
     sizes = {name: info.file_size for name, info in plan.items()}
     local = {
-        name: find_local_model(MODELS[name], models_directory, size)
+        name: find_local_model(selected[name], models_directory, size)
         for name, size in sizes.items() if size is not None
     }
     remaining = sum(size for name, size in sizes.items() if not local[name] and size is not None)
     check_download_space(remaining, models_directory)
     report(
         "progress",
-        f"Downloading models · 0/{len(MODELS)} files ready"
+        f"Downloading models · 0/{len(selected)} files ready"
         f" · {remaining / 1_000_000_000:.2f} GB remaining",
     )
-    for index, (name, model) in enumerate(MODELS.items(), start=1):
+    for index, (name, model) in enumerate(selected.items(), start=1):
         size = sizes[name]
         assert size is not None  # Validated by plan_model_downloads.
         def on_progress(received: int) -> None:
             pending = remaining - min(size, max(0, received)) if not local[name] else remaining
             report(
                 "progress",
-                f"Downloading models · {index - 1}/{len(MODELS)} files ready"
+                f"Downloading models · {index - 1}/{len(selected)} files ready"
                 f" · {pending / 1_000_000_000:.2f} GB remaining",
             )
         report(
             "log",
-            f"[{index}/{len(MODELS)}] Preparing {name} · {size / 1_000_000:.1f} MB",
+            f"[{index}/{len(selected)}] Preparing {name} · {size / 1_000_000:.1f} MB",
         )
         try:
             if local[name]:
@@ -130,10 +132,10 @@ def setup_models(*, report: Reporter) -> None:
             remaining -= size
         report(
             "progress",
-            f"Downloading models · {index}/{len(MODELS)} files ready"
+            f"Downloading models · {index}/{len(selected)} files ready"
             f" · {remaining / 1_000_000_000:.2f} GB remaining",
         )
-    report("completed", f"Models ready ({len(MODELS)} files)")
+    report("completed", f"Models ready ({len(selected)} files)")
 
 def setup_comfy(*, report: Reporter, reinstall: bool = False) -> None:
     if is_installed("comfyui") and not reinstall:
@@ -445,7 +447,7 @@ def run(
             + "\n".join(recent_logs)
         )
 
-def missing_setup(*, models: bool = True) -> list[str]:
+def missing_setup(*, models: bool = True, model_names: tuple[str, ...] | None = None) -> list[str]:
     """List what `sprute setup` still has to do, without touching the network."""
     if not is_installed("comfyui"):
         return ["ComfyUI"]
@@ -457,7 +459,8 @@ def missing_setup(*, models: bool = True) -> list[str]:
             missing.append(f"custom node {name}")
     if models:
         models_directory = get_models_directory()
-        for model in MODELS.values():
+        selected = MODELS if model_names is None else {name: MODELS[name] for name in model_names}
+        for model in selected.values():
             if not (models_directory / model["destination"]).is_file():
                 missing.append(f"model {model['destination']}")
     return missing

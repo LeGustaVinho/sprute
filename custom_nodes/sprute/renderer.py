@@ -1,4 +1,4 @@
-"""Render a motion on Template-kun into an eight-direction driving video. No Blender, no OpenGL.
+"""Render a motion on Template-kun into a directional driving video.
 
 Skins the mesh in PyTorch and draws it with ComfyUI's PyTorch rasterizer.
 """
@@ -16,7 +16,9 @@ SUPERSAMPLE = 3
 # One camera for every motion, so a seated or crouched body keeps its true size.
 # Framed so Template-kun stands like a sprute character in a cell 256 pixels tall:
 # head at y=46, feet at y=222. Other heights scale with it.
-PIXELS_PER_METRE, CENTRE_HEIGHT, ELEVATION = 180.5 / 256, 0.515, math.radians(15)
+PIXELS_PER_METRE, CENTRE_HEIGHT, ELEVATION = 180.5 / 256, 0.515, 15.0
+# At 45 degrees the reference sprites stand between y=44 and y=216 in a 256 px cell.
+TOPDOWN_PIXELS_PER_METRE, TOPDOWN_CENTRE_HEIGHT = 212 / 256, 0.490
 DISTANCE = 1.0e4        # far enough that the projection is orthographic
 KEY_LIGHT, FILL_LIGHT = (-0.45, -0.65, -0.62), (0.6, -0.2, -0.75)
 BODY_GRAY = (0.80, 0.80, 0.82)
@@ -107,21 +109,26 @@ class Model:
         return positions, F.normalize(torch.einsum("vij,vj->vi", blend[:, :3, :3], self.normals), dim=-1)
 
 
-def camera(direction: int, device):
+def camera(direction: int, device, elevation: float = ELEVATION):
     """Rotation from model space (Y up, facing +Z) to image space (+X right, +Y down, +Z away)."""
     yaw = math.radians(45 * direction)
     to_z_up = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)
     turn = np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
-    sin, cos = math.sin(ELEVATION), math.cos(ELEVATION)
+    angle = math.radians(elevation)
+    sin, cos = math.sin(angle), math.cos(angle)
     look_down = np.array([[1, 0, 0], [0, -sin, -cos], [0, cos, -sin]])     # camera above, looking down
     return torch.as_tensor(look_down @ turn @ to_z_up, device=device, dtype=torch.float32)
 
 
-def render_cell(model: Model, positions, normals, direction: int, cell_width: int, cell_height: int):
+def render_cell(model: Model, positions, normals, direction: int, cell_width: int, cell_height: int, elevation: float = ELEVATION):
     device = positions.device
     width, height = cell_width * SUPERSAMPLE, cell_height * SUPERSAMPLE
-    rotation = camera(direction, device)
-    centre = torch.tensor([0.0, CENTRE_HEIGHT, 0.0], device=device)
+    rotation = camera(direction, device, elevation)
+    pixels_per_metre, centre_height = (
+        (TOPDOWN_PIXELS_PER_METRE, TOPDOWN_CENTRE_HEIGHT) if elevation == 45
+        else (PIXELS_PER_METRE, CENTRE_HEIGHT)
+    )
+    centre = torch.tensor([0.0, centre_height, 0.0], device=device)
     view = (positions - centre) @ rotation.T
     view[:, 2] += DISTANCE
     view_normals = normals @ rotation.T
@@ -145,7 +152,7 @@ def render_cell(model: Model, positions, normals, direction: int, cell_width: in
     depth = torch.full((width * height,), float("inf"), device=device)
     colour = torch.zeros((width * height, 3), device=device)
     mask = torch.zeros(width * height, dtype=torch.bool, device=device)
-    _rasterize_person(view, model.faces, PIXELS_PER_METRE * height * DISTANCE, width, height, depth, colour, mask, shade)
+    _rasterize_person(view, model.faces, pixels_per_metre * height * DISTANCE, width, height, depth, colour, mask, shade)
     alpha = mask.float().view(1, 1, height, width)
     colour = colour.view(height, width, 3).permute(2, 0, 1)[None] * alpha
     alpha, colour = F.avg_pool2d(alpha, SUPERSAMPLE), F.avg_pool2d(colour, SUPERSAMPLE)
@@ -182,13 +189,16 @@ def sample_motion(model: Model, motion, frames: int, frame_rate: float, in_place
     return poses
 
 
-def render(model: Model, motion, frames: int = 81, frame_rate: float = 24, cell_width: int = 256, cell_height: int = 256, in_place: bool = True):
-    """(frames, cell_height, 8 * cell_width, 4) RGBA in 0..1: the eight directions in a strip, like a sprute animation."""
+def render(model: Model, motion, frames: int = 81, frame_rate: float = 24, cell_width: int = 256, cell_height: int = 256, in_place: bool = True, *, direction_count: int = 8, elevation: float = ELEVATION):
+    """Return RGBA frames in Sprute's strip order."""
     device = model.positions.device
-    video = torch.zeros((frames, cell_height, cell_width * len(layout.STRIP), 4), device=device)
+    directions = layout.directions(direction_count)
+    video = torch.zeros((frames, cell_height, cell_width * direction_count, 4), device=device)
     for frame, (rotations, hips) in enumerate(sample_motion(model, motion, frames, frame_rate, in_place=in_place)):
         positions, normals = model.skinned(model.world(rotations, hips))
-        for direction in range(len(layout.STRIP)):
-            left = direction * cell_width
-            video[frame, :, left:left + cell_width] = render_cell(model, positions, normals, direction, cell_width, cell_height)
+        for column, direction in enumerate(directions):
+            left = column * cell_width
+            video[frame, :, left:left + cell_width] = render_cell(
+                model, positions, normals, layout.STRIP.index(direction), cell_width, cell_height, elevation
+            )
     return video

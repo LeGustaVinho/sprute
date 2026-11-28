@@ -118,6 +118,25 @@ The strip is as long as the motion. A looping motion keeps exactly one cycle, so
 
 As with turntable, the same `--seed` and input return the existing file instead of rerunning.
 
+### Animate four top-down references
+
+Use square transparent PNGs named `S.png`, `E.png`, `N.png` and `W.png`, all at the same resolution.
+Sprute packs them into a direction strip in that order and renders the SCAIL2 motion guides at 45°
+above the ground. `--elevation` sets a different camera angle. For an existing four-cell strip,
+pass its path to `--character` along with `--directions 4`.
+
+```powershell
+sprute setup --animation-only
+sprute animate character --character human-1 --views-dir .\masters --motion walk --gif --no-preview
+```
+
+The six Human-1 motions are `idle`, `walk`, `walk-backward`, `walk-strafe-left`,
+`walk-strafe-right` and `extinguish-fire`. The three alternate gaits are adapted from the
+[bundled Quaternius motion library](motions/quaternius/README.md). The extinguishing guide is
+a loop with braced feet, the left arm holding a canister and the right arm sweeping a nozzle.
+Describe the extinguisher with `--prompt` when generating the character frames. The GLB contains
+the body motion. `--gif` exports a transparent GIF alongside the animated WebP.
+
 ### Preview
 
 ```bash

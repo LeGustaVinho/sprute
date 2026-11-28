@@ -14,7 +14,7 @@ MOTIONS = Path(__file__).resolve().parents[1] / "motions"
 def run_animate(tmp_path, monkeypatch, motion="walk.glb", **options):
     """Animate with ComfyUI replaced. Returns the graph that would have run, the files it was given, and the GLB."""
     directions = tmp_path / "hero.directions.png"
-    Image.new("RGBA", (128, 16), (0, 0, 0, 0)).save(directions)
+    Image.new("RGBA", (16 * options.get("direction_count", 8), 16), (0, 0, 0, 0)).save(directions)
     # A copy, so anything written beside the motion lands in tmp_path.
     glb = tmp_path / Path(motion).name
     shutil.copyfile(MOTIONS / motion, glb)
@@ -62,6 +62,16 @@ def driving_video(graph):
 def test_keeps_every_second_frame_by_default(tmp_path, monkeypatch):
     graph, _, _ = run_animate(tmp_path, monkeypatch)
     assert saved_frames(graph) == 2
+
+
+def test_cardinal_workflow_sets_the_camera_and_each_layout_node(tmp_path, monkeypatch):
+    graph, _, _ = run_animate(tmp_path, monkeypatch, direction_count=4, frames=33, prompt="Armored firefighter")
+    assert driving_video(graph)["inputs"]["elevation"] == 45
+    assert driving_video(graph)["inputs"]["frames"] == 33
+    assert graph["603"]["inputs"]["expression"] == "a / 4"
+    assert graph["419"]["inputs"]["text"] == "Armored firefighter"
+    for node in ("4", "583", "584", "585", "586"):
+        assert graph[node]["inputs"]["direction_count"] == "4"
 
 
 def test_keeps_every_nth_frame(tmp_path, monkeypatch):

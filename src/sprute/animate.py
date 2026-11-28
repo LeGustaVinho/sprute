@@ -46,6 +46,10 @@ def animate(
     snap: bool = True,
     backend: str = "scail2",
     retries: int = 0,
+    direction_count: int = 8,
+    elevation: float | None = None,
+    frames: int = 81,
+    prompt: str = "",
     out: Path = Path("output"),
     on_event: Callable[[Event], None] | None = None,
 ) -> Path:
@@ -55,6 +59,18 @@ def animate(
         raise ValueError("scale must be a finite number greater than zero")
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {', '.join(BACKENDS)}")
+    if direction_count not in (4, 8):
+        raise ValueError("direction count must be 4 or 8")
+    if elevation is None:
+        elevation = 45.0 if direction_count == 4 else 15.0
+    if not 0 <= elevation <= 90:
+        raise ValueError("elevation must be between 0 and 90 degrees")
+    if not 5 <= frames <= 1000 or (frames - 1) % 4:
+        raise ValueError("frames must be 4n+1 (at least 5)")
+    if backend in SEEDANCE and direction_count == 4:
+        raise ValueError("four-direction animation uses SCAIL2")
+    if backend in SEEDANCE and prompt:
+        raise ValueError("the animation prompt applies to SCAIL2 only")
     if backend in SEEDANCE and (draft or scale != 1.0):
         raise ValueError("--draft and --scale apply to SCAIL2 only; Seedance renders at its own resolution")
     if draft:
@@ -79,9 +95,19 @@ def animate(
     graph = json.loads(WORKFLOW.read_text(encoding="utf-8"))
     graph["3"]["inputs"]["image"] = directions_name
     with Image.open(directions) as reference:
-        width = reference.width
-    if width % 8:
-        raise ValueError("Directions image must contain eight equal-width cells")
+        width, height = reference.size
+    if width % direction_count:
+        raise ValueError(f"Directions image must contain {direction_count} equal-width cells")
+    if direction_count == 4 and width != 4 * height:
+        raise ValueError("Four-direction images must have four square cells in S, E, N, W order")
+    if direction_count != 8:
+        for node in ("4", "583", "584", "585", "586"):
+            graph[node]["inputs"]["direction_count"] = str(direction_count)
+        graph["603"]["inputs"]["expression"] = f"a / {direction_count}"
+    if elevation != 15.0:
+        graph["4"]["inputs"]["elevation"] = elevation
+    graph["4"]["inputs"]["frames"] = frames
+    graph["419"]["inputs"]["text"] = prompt
     # The workflow renders the GLB into the driving video itself, in cells measured from the directions image.
     motion_input = input_name(motion_file)
     graph["601"]["inputs"]["motion"] = motion_input
