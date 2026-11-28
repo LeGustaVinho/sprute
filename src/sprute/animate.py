@@ -35,6 +35,24 @@ def reachable(graph: dict, outputs: tuple[str, ...]) -> dict:
                      if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str)]
     return {node: graph[node] for node in graph if node in keep}
 
+def condition_on_pose_reference(graph: dict, filename: str) -> None:
+    """Start SCAIL2 from a posed strip while CLIP Vision reads the original character."""
+    copies = {node: str(701 + index) for index, node in enumerate(
+        ("3", "584", "590", "595", "591", "596", "484", "489", "482")
+    )}
+    for node, new_node in copies.items():
+        original = graph[node]
+        inputs = {}
+        for key, value in original["inputs"].items():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and value[0] in copies:
+                value = [copies[value[0]], value[1]]
+            inputs[key] = value
+        graph[new_node] = {"class_type": original["class_type"], "inputs": inputs}
+    graph[copies["3"]]["inputs"]["image"] = filename
+    graph["425"]["inputs"].update(reference_image=[copies["489"], 0],
+                                  reference_image_mask=[copies["482"], 0])
+
+
 def animate(
     directions: Path,
     motion: str,
@@ -50,6 +68,7 @@ def animate(
     elevation: float | None = None,
     frames: int = 81,
     prompt: str = "",
+    pose_reference: Path | None = None,
     out: Path = Path("output"),
     on_event: Callable[[Event], None] | None = None,
 ) -> Path:
@@ -71,6 +90,8 @@ def animate(
         raise ValueError("four-direction animation uses SCAIL2")
     if backend in SEEDANCE and prompt:
         raise ValueError("the animation prompt applies to SCAIL2 only")
+    if backend in SEEDANCE and pose_reference is not None:
+        raise ValueError("a separate pose reference applies to SCAIL2 only")
     if backend in SEEDANCE and (draft or scale != 1.0):
         raise ValueError("--draft and --scale apply to SCAIL2 only; Seedance renders at its own resolution")
     if draft:
@@ -115,6 +136,15 @@ def animate(
     # The workflow renders the GLB into the driving video itself, in cells measured from the directions image.
     motion_input = input_name(motion_file)
     graph["601"]["inputs"]["motion"] = motion_input
+    input_files = {directions_name: directions, motion_input: motion_file}
+    if pose_reference is not None:
+        pose_reference = pose_reference.expanduser().resolve(strict=True)
+        with Image.open(pose_reference) as posed:
+            if posed.size != (width, height):
+                raise ValueError("the pose reference must have the same strip dimensions as the character")
+        pose_name = input_name(pose_reference)
+        input_files[pose_name] = pose_reference
+        condition_on_pose_reference(graph, pose_name)
     # The motion's length snaps to a multiple of every frames, so the frames kept land on its ends.
     if not snap:
         graph["4"]["inputs"]["snap_to_multiple"] = 0
@@ -139,7 +169,7 @@ def animate(
     report("started", f"Animating {motion} from {motion_file.name} · seed {seed}{f' · scale {scale:g}' if scale != 1.0 else ''}{via}", timed=True)
     data = run_workflow(
         graph,
-        input_files={directions_name: directions, motion_input: motion_file},
+        input_files=input_files,
         output_node_ids=("577",),
         on_event=on_event,
     )["577"]

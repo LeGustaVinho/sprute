@@ -419,6 +419,8 @@ def animate(
     elevation: float | None = typer.Option(None, min=0, max=90, help="Camera elevation above the ground. Defaults to 45° for four views."),
     frames: int = typer.Option(81, min=5, max=1000, help="Driving frame budget in 4n+1 increments."),
     prompt: str = typer.Option("", help="Optional SCAIL2 description of character, motion or props."),
+    pose_reference: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                               help="Optional SCAIL2 starting pose strip, in the same layout as the reference."),
     gif: bool = typer.Option(False, "--gif", help="Also export an animated GIF."),
     seed: int | None = typer.Option(None, help="Random when omitted; specify to reproduce a run."),
     draft: bool = typer.Option(False, "--draft", help="Shorthand for --scale 0.5."),
@@ -459,7 +461,7 @@ def animate(
         animation = _animate(
             directions, motion, seed=seed, draft=draft, scale=scale, every=every, snap=snap,
             backend=use, retries=retries, direction_count=count, elevation=elevation, frames=frames,
-            prompt=prompt, out=out, on_event=on_event,
+            prompt=prompt, pose_reference=pose_reference, out=out, on_event=on_event,
         )
         if gif:
             on_event(Event("completed", f"GIF saved: {export_gif(animation)}"))

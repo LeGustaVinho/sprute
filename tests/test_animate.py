@@ -78,6 +78,20 @@ def test_cardinal_workflow_sets_the_camera_and_each_layout_node(tmp_path, monkey
         assert graph[node]["inputs"]["direction_count"] == "4"
 
 
+def test_pose_reference_keeps_the_original_clip_vision_image(tmp_path, monkeypatch):
+    pose = tmp_path / "pose.png"
+    Image.new("RGBA", (64, 16), (10, 20, 100, 255)).save(pose)
+    graph, files, _ = run_animate(tmp_path, monkeypatch, direction_count=4, pose_reference=pose)
+    assert files[input_name(pose)] == pose
+    assert graph["422"]["inputs"]["image"] == ["489", 0]
+    reference = graph["425"]["inputs"]["reference_image"][0]
+    scaled = graph[reference]["inputs"]["source"][0]
+    layout = graph[scaled]["inputs"]["image"][0]
+    load = graph[layout]["inputs"]["image"][0]
+    assert graph[layout]["inputs"]["direction_count"] == "4"
+    assert graph[load]["inputs"]["image"] == input_name(pose)
+
+
 def test_keeps_every_nth_frame(tmp_path, monkeypatch):
     graph, _, _ = run_animate(tmp_path, monkeypatch, every=3)
     assert saved_frames(graph) == 3

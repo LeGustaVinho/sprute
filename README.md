@@ -134,8 +134,10 @@ The six Human-1 motions are `idle`, `walk`, `walk-backward`, `walk-strafe-left`,
 `walk-strafe-right` and `extinguish-fire`. The three alternate gaits are adapted from the
 [bundled Quaternius motion library](motions/quaternius/README.md). The extinguishing guide is
 a loop with braced feet, the left arm holding a canister and the right arm sweeping a nozzle.
-Describe the extinguisher with `--prompt` when generating the character frames. The GLB contains
-the body motion. `--gif` exports a transparent GIF alongside the animated WebP.
+The GLB contains the body motion. Supply a posed strip showing the extinguisher with
+`--pose-reference` in the same layout as the character strip. Sprute uses it to start the
+motion while the original views continue to supply the visual identity. `--gif` exports a
+transparent GIF alongside the animated WebP.
 
 ### Preview
 
