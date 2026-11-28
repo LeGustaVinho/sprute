@@ -42,6 +42,7 @@ CUSTOM_NODES = {
         "revision": "4d907bee61e92c2e65af3bd6383a4e4d356126d1",
     },
 }
+ANIMATION_NODES = tuple(name for name in CUSTOM_NODES if name != "ComfyUI-Kimodo")
 
 
 class Reporter(Protocol):
@@ -71,7 +72,8 @@ def setup(
 
     report("completed", f"Python {sys.version.split()[0]}")
     setup_comfy(report=report, reinstall=reinstall)
-    setup_custom_nodes(report=report, reinstall=reinstall)
+    setup_custom_nodes(report=report, reinstall=reinstall,
+                       node_names=ANIMATION_NODES if animation_only else None)
     if skip_models:
         # ComfyUI still needs the directory to start.
         get_models_directory().mkdir(parents=True, exist_ok=True)
@@ -177,12 +179,14 @@ def setup_comfy(*, report: Reporter, reinstall: bool = False) -> None:
             raise RuntimeError(f"ComfyUI installation failed:\n{details}")
         report("completed", f"ComfyUI {COMFY_VERSION} installed")
 
-def setup_custom_nodes(*, report: Reporter, reinstall: bool = False) -> None:
+def setup_custom_nodes(*, report: Reporter, reinstall: bool = False,
+                       node_names: tuple[str, ...] | None = None) -> None:
     node_directory = custom_nodes_path()
     node_directory.mkdir(parents=True, exist_ok=True)
     report("log", f"Custom nodes: {node_directory}")
     report("started", "Installing ComfyUI custom nodes", timed=True)
-    for name, node in CUSTOM_NODES.items():
+    for name in CUSTOM_NODES if node_names is None else node_names:
+        node = CUSTOM_NODES[name]
         destination = node_directory / name
         revision = node["revision"]
         installed = destination / ".git" / "sprute-installed-revision"
@@ -453,7 +457,8 @@ def missing_setup(*, models: bool = True, model_names: tuple[str, ...] | None = 
         return ["ComfyUI"]
     missing = []
     node_directory = custom_nodes_path()
-    for name, node in CUSTOM_NODES.items():
+    for name in CUSTOM_NODES if model_names is None else ANIMATION_NODES:
+        node = CUSTOM_NODES[name]
         installed = node_directory / name / ".git" / "sprute-installed-revision"
         if not installed.is_file() or installed.read_text().strip() != node["revision"]:
             missing.append(f"custom node {name}")
