@@ -70,6 +70,10 @@ def test_cardinal_workflow_sets_the_camera_and_each_layout_node(tmp_path, monkey
     assert driving_video(graph)["inputs"]["frames"] == 33
     assert graph["603"]["inputs"]["expression"] == "a / 4"
     assert graph["419"]["inputs"]["text"] == "Armored firefighter"
+    assert graph["604"]["inputs"]["image"] == ["592", 0]
+    assert graph["585"]["inputs"]["image"] == ["599", 0]
+    assert graph["577"]["inputs"]["images"] == ["586", 0]
+    assert "554" not in graph  # The interactive workflow's preview export is unused.
     for node in ("4", "583", "584", "585", "586"):
         assert graph[node]["inputs"]["direction_count"] == "4"
 

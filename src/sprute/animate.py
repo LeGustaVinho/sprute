@@ -104,6 +104,10 @@ def animate(
         for node in ("4", "583", "584", "585", "586"):
             graph[node]["inputs"]["direction_count"] = str(direction_count)
         graph["603"]["inputs"]["expression"] = f"a / {direction_count}"
+        # Matte only the frames the GIF/WebP will actually contain. Each cut-out is independent.
+        graph["604"]["inputs"]["image"] = ["592", 0]
+        graph["585"]["inputs"]["image"] = ["599", 0]
+        graph["577"]["inputs"]["images"] = ["586", 0]
     if elevation != 15.0:
         graph["4"]["inputs"]["elevation"] = elevation
     graph["4"]["inputs"]["frames"] = frames
@@ -126,6 +130,7 @@ def animate(
             "reference": ["489", 0], "driving": ["493", 0], "motion": ["601", 0], "model": SEEDANCE[backend],
             "seed": seed, "seconds": SEEDANCE_SECONDS, "retries": retries}}
         graph["592"]["inputs"]["image"] = ["700", 0]
+    if backend in SEEDANCE or direction_count == 4:
         graph = reachable(graph, ("577",))
     if destination.is_file() and same_workflow(saved_workflow(destination), graph):
         report("completed", f"Animation unchanged: {destination}")
