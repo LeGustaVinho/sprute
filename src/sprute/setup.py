@@ -16,6 +16,10 @@ from sprute.models import ANIMATION_MODELS, MODELS, check_download_space, downlo
 
 COMFY_VERSION = "0.37.0.1"
 COMFY_INDEX_URL = "https://nodes.appmana.com/simple/"
+COMFY_COMPATIBILITY = (
+    "typer>=0.25.1,<0.26",  # The pinned ComfyUI CLI still passes Click types to Typer.
+    "sentencepiece==0.2.1",  # Uses the older Protobuf runtime required by ComfyUI's API nodes.
+)
 CUSTOM_NODES = {
     "ComfyUI-Kimodo": {
         "repository": "https://github.com/sprited-ai/comfy-kimodo.git",
@@ -141,6 +145,7 @@ def setup_models(*, report: Reporter, model_names: tuple[str, ...] | None = None
 
 def setup_comfy(*, report: Reporter, reinstall: bool = False) -> None:
     if is_installed("comfyui") and not reinstall:
+        run(pip_install_command() + list(COMFY_COMPATIBILITY), report=report)
         report("completed", f"ComfyUI {version('comfyui')}")
     else:
         action = "Reinstalling" if reinstall else "Installing"
@@ -148,6 +153,7 @@ def setup_comfy(*, report: Reporter, reinstall: bool = False) -> None:
         command = pip_install_command(reinstall=reinstall) + [
             "--extra-index-url", COMFY_INDEX_URL,
             f"comfyui=={COMFY_VERSION}",
+            *COMFY_COMPATIBILITY,
         ]
         recent_logs: deque[str] = deque(maxlen=20)
         with subprocess.Popen(
